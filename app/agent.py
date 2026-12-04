@@ -1,8 +1,10 @@
 """Builds the LangGraph Copilot agent: a ReAct agent with structured
 function-calling tools and per-session multi-turn memory.
 
-Falls back to a deterministic offline model when OPENAI_API_KEY isn't set,
-so the graph can be built, run and unit-tested without any network access.
+Model selection: uses ChatGroq when GROQ_API_KEY is set (free tier, fast),
+ChatOpenAI when OPENAI_API_KEY is set, and otherwise falls back to a
+deterministic offline model so the graph can be built, run and
+unit-tested without any network access.
 """
 from __future__ import annotations
 
@@ -30,14 +32,13 @@ SYSTEM_PROMPT = (
 # repeatedly and the agent will recall earlier turns.
 _checkpointer = MemorySaver()
 
-
 def _make_offline_demo_model():
-    """A minimal stand-in chat model used when no OPENAI_API_KEY is set.
+    """A minimal stand-in chat model used when no API key is set.
 
     It's a real `BaseChatModel` (so it works with `create_react_agent`), but
     never makes a network call: it always answers directly rather than
     calling a tool, so the ReAct loop terminates immediately with a canned
-    reply. Swap this out by setting OPENAI_API_KEY.
+    reply. Swap this out by setting GROQ_API_KEY or OPENAI_API_KEY.
     """
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -53,8 +54,8 @@ def _make_offline_demo_model():
             )
             reply = (
                 "(offline demo mode) I heard: "
-                f"\"{last_user}\". Set OPENAI_API_KEY for a real, "
-                "tool-using Copilot reply."
+                f"\"{last_user}\". Set GROQ_API_KEY or OPENAI_API_KEY for a "
+                "real, tool-using Copilot reply."
             )
             return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply))])
 
@@ -64,14 +65,18 @@ def _make_offline_demo_model():
 
     return OfflineDemoChatModel()
 
-
 def _build_model():
+    if os.getenv("GROQ_API_KEY"):
+        from langchain_groq import ChatGroq
+
+        return ChatGroq(
+            model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"), temperature=0
+        )
     if os.getenv("OPENAI_API_KEY"):
         from langchain_openai import ChatOpenAI
 
         return ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), temperature=0)
     return _make_offline_demo_model()
-
 
 def build_agent():
     """Compile and return the LangGraph Copilot agent graph."""
@@ -80,16 +85,13 @@ def build_agent():
         model, tools=ALL_TOOLS, state_modifier=SYSTEM_PROMPT, checkpointer=_checkpointer
     )
 
-
 _agent = None
-
 
 def get_agent():
     global _agent
     if _agent is None:
         _agent = build_agent()
     return _agent
-
 
 def run_turn(session_id: str, message: str) -> str:
     """Run one turn of the conversation for the given session and return the
@@ -100,7 +102,6 @@ def run_turn(session_id: str, message: str) -> str:
     result = agent.invoke({"messages": [("user", message)]}, config=config)
     final_message = result["messages"][-1]
     return getattr(final_message, "content", str(final_message))
-
 
 async def stream_turn(session_id: str, message: str) -> AsyncIterator[dict]:
     """Stream the agent's run for one turn, yielding a small dict for every
@@ -148,7 +149,6 @@ async def stream_turn(session_id: str, message: str) -> AsyncIterator[dict]:
         if item is None:
             break
         yield item
-
 
 def get_history(session_id: str) -> list[dict]:
     """Return the stored conversation history for a session, oldest first."""
