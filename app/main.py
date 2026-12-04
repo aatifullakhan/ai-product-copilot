@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent import get_history, run_turn, stream_turn
 from app.schemas import ChatRequest, ChatResponse, HistoryResponse
@@ -20,6 +21,14 @@ app = FastAPI(
         "In-app AI Copilot for SaaS teams: multi-turn memory, structured "
         "function-calling, and streaming responses over WebSockets."
     ),
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
