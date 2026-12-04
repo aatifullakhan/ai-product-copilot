@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Product Copilot</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #12151c; --border: #232733;
+    --text: #e7e9ee; --muted: #8b92a3; --accent: #38bdf8; --accent-2: #38d9a9; --danger: #ff5c7a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at 80% 0%, #141c22 0%, var(--bg) 60%);
+    color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
+  }
+  header { padding: 24px 32px 10px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0 0 4px; font-size: 22px; } header h1 span { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  a.api-link { color: var(--accent); text-decoration: none; }
+  .status-pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:3px 10px; border-radius:999px; background:#1b2030; color:var(--muted); }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); }
+  .dot.ok { background: var(--accent-2); } .dot.err { background: var(--danger); }
+  .wrap { max-width: 760px; margin: 0 auto; width: 100%; padding: 20px 24px 30px; flex: 1; display: flex; flex-direction: column; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .toolbar label { font-size: 12px; color: var(--muted); }
+  .toolbar input { background:#0d0f15; border:1px solid var(--border); border-radius:8px; padding:6px 10px; color:var(--text); font-size:13px; width: 160px; }
+  .toolbar button { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  #chatLog { flex: 1; min-height: 360px; max-height: 55vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+  .msg.user { align-self: flex-end; background: linear-gradient(135deg,#1e5a74,#163f52); border-bottom-right-radius: 4px; }
+  .msg.bot { align-self: flex-start; background: #1b2030; border-bottom-left-radius: 4px; }
+  .msg.step { align-self: flex-start; background: transparent; border: 1px dashed var(--border); color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
+  .empty { color: var(--muted); font-size: 13px; font-style: italic; margin: auto; }
+  .input-row { display: flex; gap: 10px; margin-top: 16px; }
+  .input-row input { flex: 1; background:#0d0f15; border:1px solid var(--border); border-radius:10px; padding:12px 14px; color:var(--text); font-size:14px; }
+  .input-row input:focus { outline: none; border-color: var(--accent); }
+  .input-row button { background: linear-gradient(135deg, var(--accent), #0ea5e9); border: none; color: #04202b; font-weight: 700; border-radius: 10px; padding: 0 20px; cursor: pointer; }
+  .mode-toggle { display:flex; gap:6px; }
+  .mode-toggle button { font-size: 11px; padding: 5px 10px; border-radius: 999px; }
+  .mode-toggle button.active { background: var(--accent); color: #04202b; border-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI Product <span>Copilot</span></h1>
+  <p>In-app SaaS copilot with multi-turn memory and streaming tool-use.
+    &nbsp;·&nbsp;<a class="api-link" id="apiLink" href="#" target="_blank">API docs ↗</a>
+    &nbsp;<span id="healthPill" class="status-pill"><span class="dot"></span>checking…</span>
+  </p>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <label>Session</label>
+    <input id="sessionId" readonly>
+    <button id="newSession">New session</button>
+    <div class="mode-toggle" style="margin-left:auto;">
+      <button id="modeRest" class="active">REST</button>
+      <button id="modeStream">Streaming (WS)</button>
+    </div>
+  </div>
+
+  <div id="chatLog"><div class="empty">Ask the copilot something — e.g. "What were my last 3 orders?"</div></div>
+
+  <div class="input-row">
+    <input id="msgInput" placeholder="Type a message…" autocomplete="off">
+    <button id="sendBtn">Send</button>
+  </div>
+</div>
+
+<script>
+const API_BASE = "https://ai-product-copilot.onrender.com";
+document.getElementById('apiLink').href = API_BASE + "/docs";
+
+function randomId() { return 'sess-' + Math.random().toString(36).slice(2, 10); }
+let sessionId = randomId();
+document.getElementById('sessionId').value = sessionId;
+document.getElementById('newSession').onclick = () => {
+  sessionId = randomId();
+  document.getElementById('sessionId').value = sessionId;
+  document.getElementById('chatLog').innerHTML = '<div class="empty">New session started.</div>';
+};
+
+const healthPill = document.getElementById('healthPill');
+async function checkHealth() {
+  try {
+    await (await fetch(API_BASE + "/health")).json();
+    healthPill.innerHTML = `<span class="dot ok"></span>online`;
+  } catch (e) {
+    healthPill.innerHTML = `<span class="dot err"></span>unreachable (cold start? wait ~30s)`;
+  }
+}
+checkHealth();
+setInterval(checkHealth, 20000);
+
+let mode = 'rest';
+document.getElementById('modeRest').onclick = () => setMode('rest');
+document.getElementById('modeStream').onclick = () => setMode('stream');
+function setMode(m) {
+  mode = m;
+  document.getElementById('modeRest').classList.toggle('active', m === 'rest');
+  document.getElementById('modeStream').classList.toggle('active', m === 'stream');
+}
+
+const log = document.getElementById('chatLog');
+function addMsg(text, cls) {
+  if (log.querySelector('.empty')) log.innerHTML = '';
+  const div = document.createElement('div');
+  div.className = 'msg ' + cls;
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+
+async function sendRest(message) {
+  addMsg(message, 'user');
+  const pending = addMsg('…thinking', 'bot');
+  try {
+    const r = await fetch(API_BASE + "/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId, message }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    pending.textContent = data.reply;
+  } catch (e) {
+    pending.textContent = "Error: " + e.message;
+  }
+}
+
+function sendStream(message) {
+  addMsg(message, 'user');
+  const wsUrl = API_BASE.replace("https://", "wss://").replace("http://", "ws://") + `/ws/chat/${sessionId}`;
+  let ws;
+  try { ws = new WebSocket(wsUrl); } catch (e) { addMsg("WS error: " + e.message, 'bot'); return; }
+  ws.onopen = () => ws.send(JSON.stringify({ message }));
+  ws.onmessage = (evt) => {
+    try {
+      const payload = JSON.parse(evt.data);
+      if (payload.type === 'step') {
+        addMsg(JSON.stringify(payload), 'step');
+      } else if (payload.type === 'done') {
+        ws.close();
+      } else if (payload.error) {
+        addMsg('Error: ' + payload.error, 'bot');
+      }
+    } catch (e) { addMsg(evt.data, 'step'); }
+  };
+  ws.onerror = () => addMsg('WebSocket error', 'bot');
+}
+
+function send() {
+  const input = document.getElementById('msgInput');
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = '';
+  if (mode === 'rest') sendRest(message); else sendStream(message);
+}
+
+document.getElementById('sendBtn').onclick = send;
+document.getElementById('msgInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') send();
+});
+</script>
+
+</body>
+</html>
