@@ -4,6 +4,15 @@ An in-app AI Copilot with multi-turn memory and structured function-calling,
 built on LangGraph, served over FastAPI, with streaming responses over
 WebSockets for near-zero perceived latency.
 
+## Live demo
+
+- **Frontend:** https://aatifullakhan.github.io/ai-product-copilot/frontend/
+- **API docs:** https://ai-product-copilot.onrender.com/docs
+
+> Hosted on Render's free tier — the backend spins down after inactivity, so
+> the first request after a while can take ~50s to wake up. The live demo
+> runs against Groq (see "Model backend" below) for real, tool-using replies.
+
 ## Stack
 
 - **LangGraph** — ReAct agent graph with a `MemorySaver` checkpointer for
@@ -28,11 +37,17 @@ WebSockets for near-zero perceived latency.
 
 ## Model backend
 
-By default (no `OPENAI_API_KEY` set) the Copilot runs against a
-deterministic offline model so the whole pipeline — including the test
-suite — works with zero network access and zero API keys. Set
-`OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-4o-mini`) to
-use a real model that can actually call the tools.
+The Copilot tries providers in this order, so it works whether you have a
+free Groq key, a paid OpenAI key, or neither:
+
+1. **`GROQ_API_KEY`** set → uses `ChatGroq` (default model
+   `openai/gpt-oss-120b`, overridable via `GROQ_MODEL`). Groq's free tier is
+   what the live demo above runs on.
+2. **`OPENAI_API_KEY`** set → uses `ChatOpenAI` (default `gpt-4o-mini`,
+   overridable via `OPENAI_MODEL`).
+3. Neither set → falls back to a deterministic offline model, so the whole
+   pipeline — including the test suite — still works with zero network
+   access and zero API keys.
 
 ## Running locally
 
